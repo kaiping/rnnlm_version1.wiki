@@ -141,7 +141,7 @@ This layer fetches the class information (the mapping information between classe
 #### Functionality
 In setup phase, this layer obtains the window size, vocabulary size and class size from its source layer (i.e., RnnlmDataLayer) and then reshapes the data in this layer according to the needs.
 
-    void RnnlmClassparserLayer::Setup(const LayerProto& proto, int npartitions){
+    void RnnlmClassparserLayer::Setup(){
       Obtain window size from src layer;
       Obtain vocaubulary size from src layer;
       Obtain class size from src layer;
@@ -177,7 +177,7 @@ In setup phase, this layer first reshapes its members such as "data", "grad", an
 
 In the forward phase, using the "window_size" number of input word indices, the "window_size" number of word vectors are selected from this layer's weight matrix, each word index corresponding to one row.
 
-    void RnnlmWordinputLayer::ComputeFeature(Phase phase, Metric* perf) {
+    void RnnlmWordinputLayer::ComputeFeature() {
         for(int t = 0; t < windowsize_; t++){
             data[t] = weight[src[t]];
         }
@@ -185,7 +185,7 @@ In the forward phase, using the "window_size" number of input word indices, the 
 
 In the backward phase, after computing this layer's gradient in its destination layer (i.e., RnnlmInnerProductLayer), here the gradient of the weight matrix in this layer is copied (by row corresponding to word indices) from this layer's gradient.
 
-    void RnnlmWordinputLayer::ComputeGradient(Phase phas) {   
+    void RnnlmWordinputLayer::ComputeGradient() {   
         for(int t = 0; t < windowsize_; t++){
             gweight[src[t]] = grad[t];
         }
@@ -248,7 +248,7 @@ In the forward phase, this layer first receives data from its source layer (i.e.
 
 In the backward phase, this RnnlmSigmoidLayer first updates this layer's member grad utilizing the information from current timestamp's next timestamp. Then respectively, this layer computes the gradient for its weight matrix and its source layer RnnlmInnerProductLayer by iterating different timestamps. The process can be seen below.
 
-    void RnnlmSigmoidLayer::ComputeGradient(Phase phase){
+    void RnnlmSigmoidLayer::ComputeGradient(){
         Update grad[t];	// Update the gradient for the current layer, add a new term from next timestamp
         for (int t = 0; t < windowsize_; t++) {
                 Update gweight;	// Compute the gradient for the weight matrix
