@@ -8,7 +8,7 @@ The whole RNN language model implemented in SINGA can be seen in Figure 1. ![Fig
 
 In this model, given a sequence of input words, the next word is predicted, and the training objective is to maximize the probability of predicting the next word correctly. The performance metric - perplexity per word is employed in this language model. It should be noted that minimizing the perplexity value is equivalent to maximizing the probability of correct prediction. Please refer to [this page] [1] to find more about perplexity.
 
-In this RNN language model, 7 layers are implemented specific for this application, including 1 data layer which will fetch data records from the data shard below, 2 parser layers, 3 neuron layers and 1 loss layer ([more details for layers][2]). First, we illustrate the data shard and how to create it for this application. Then, we dicuss the configuration and functionality of layers.
+In this RNN language model, 7 layers are implemented specific for this application, including 1 data layer which fetches data records from the data shard below, 2 parser layers which parses the input records, 3 neuron layers which processes the input records and 1 loss layer which comnputes the performance metrics ([more details for layers][2]). First, we illustrate the data shard and how to create it for this application. Then, we dicuss the configuration and functionality of layers. Finally, we introduce how to configure a job and then run the training for your own model.
 
 
 
@@ -77,7 +77,7 @@ Firstly, we need to add the layer types for this application, then for the layer
         optional RnnlmDataProto rnnlmdata_conf = 207;
     }
 
-Then, the detailed configuration and functioanlity information of the layers are discusses below.
+Then, the detailed configuration and functioanlity information of the layers are discussed below.
 
 ### RnnlmDataLayer
 
@@ -88,8 +88,8 @@ In order to improve the computation speed of word prediction, all words in the v
 RnnlmDataLayer is in charge of reading the information from both a class shard and a word shard. Then, a parameter "window_size" is configured in this layer. Some important configuration parameters in this layer (set in [job.proto][5]) are shown below.
 
     message RnnlmDataProto {
-        required string class_path = 1;   // path to the data file/folder, absolute or relative to the workspace
-        required string word_path = 2;
+        required string class_path = 1;   // path to the class data file/folder, absolute or relative to the workspace
+        required string word_path = 2;    // path to the word data file/folder, absolute or relative to the workspace
         required int32 window_size = 3;   // window size.
     }
 
@@ -98,15 +98,15 @@ RnnlmDataLayer is in charge of reading the information from both a class shard a
 In setup phase, this layer first constructs the mapping information between classes and words by reading information from ClassShard. For the consistency of operations at each training iteration, it maintains a record vector (length of window_size + 1). It reads the 1st record from the WordShard and puts it in the last position of record vector.
 
     void RnnlmDataLayer::Setup() {
-    	Assign values to classinfo_;	//Mapping information between classes and words
-        records_.resize(windowsize_ + 1);
-        wordshard_->Next(&word_key, &records_[windowsize_]);	//Read 1st word record to the last position   
+    	Assign values to classinfo_;	// Store mapping information between classes and words
+        Resize length of records_ as window_size + 1
+        Read 1st word record to the last position   
     }
 
 After setting up this layer, the forward computation phase begins.
 
     void RnnlmDataLayer::ComputeFeature() {
-	records_[0] = records_[windowsize_];	//Copy the last record to 1st position in the record vector
+	    records_[0] = records_[windowsize_];	//Copy the last record to 1st position in the record vector
         Assign values to records_;	//Read window_size new word records from WordShard
     }
 
@@ -120,16 +120,16 @@ This layer is in charge of reading word records from RnnlmDataLayer and then pas
 In setup phase, this layer obtains the window size and vocabulary size from its source layer (i.e., RnnlmDataLayer) and then reshapes the data in this layer specific to its functionality.
 
     void RnnlmWordparserLayer::Setup(){
-        windowsize_ = static_cast<RnnlmDataLayer*>(srclayers_[0])->windowsize();	//Obtain window size
-        vocabsize_ = static_cast<RnnlmDataLayer*>(srclayers_[0])->vocabsize();	//Obtain vocabulary size
-        data_.Reshape(vector<int>{windowsize_}); 	//Reshape data
+        Obtain window size from src layer;
+        Obtain vocabulary size from src layer;
+        Reshape data_ as {window_size};
     }
 
 After being set up, this parser layer fetches the "window_size" number of word records from RnnlmDataLayer and stores them as data. The details can be seen below.
 
     void RnnlmWordparserLayer::ParseRecords(){
         for(int i = 0; i < records.size() - 1; i++){	//The first window_size records
-            data_[i] = records[i].word_record().word_index();
+            Copy the word index of records[i] to data_[i];
         }
     }
 
@@ -142,22 +142,20 @@ This layer fetches the class information (the mapping information between classe
 In setup phase, this layer obtains the window size, vocabulary size and class size from its source layer (i.e., RnnlmDataLayer) and then reshapes the data in this layer according to the needs.
 
     void RnnlmClassparserLayer::Setup(const LayerProto& proto, int npartitions){
-      windowsize_ = static_cast<RnnlmDataLayer*>(srclayers_[0])->windowsize();	//Obtain window size
-      vocabsize_ = static_cast<RnnlmDataLayer*>(srclayers_[0])->vocabsize();	//Obtain vocaubulary size
-      classsize_ = static_cast<RnnlmDataLayer*>(srclayers_[0])->classsize();	//Obtain class size
-      data_.Reshape(vector<int>{windowsize_, 4});	//Reshape data
+      Obtain window size from src layer;
+      Obtain vocaubulary size from src layer;
+      Obtain class size from src layer;
+      Reshape data_ as {windowsize_, 4};
     }
 
 Next, this layer parses the last "window_size" number of word records from RnnlmDataLayer and stores them as data. Then, it retrieves the corresponding class for each input word. It stores the starting word index of this class, ending word index of this class, word index and class index respectively.
 
     void RnnlmClassparserLayer::ParseRecords(){
-        float *data_dptr = data_.mutable_cpu_data();
-        int *class_info_ptr_tmp = (static_cast<RnnlmDataLayer*>(srclayers_[0])->classinfo())->mutable_cpu_data();
         for(int i = 1; i < records.size(); i++){
-            data_dptr[i][0] = start_index;	//Starting word index in this class
-            data_dptr[i][1] = end_index;	//Ending word index in this class
-            data_dptr[i][2] = word_index;	/Index of input word
-            data_dptr[i][3] = class_index;	//Index of input word's class
+            Copy starting word index in this class to data[i]'s 1st position;
+            Copy ending word index in this class to data[i]'s 2nd position;
+            Copy index of input word to data[i]'s 3rd position;
+            Copy class index of input word to data[i]'s 4th position;
         }
     }
 
@@ -185,7 +183,7 @@ In the forward phase, using the "window_size" number of input word indices, the 
         }
     }
 
-In the backward phase, after computing this layer's gradient in its destination layer (i.e., RnnlmInnerProductLayer), here the gradient of the weight matrix in this layer is copied (by row corresponding to word indices) from this layer's grad.
+In the backward phase, after computing this layer's gradient in its destination layer (i.e., RnnlmInnerProductLayer), here the gradient of the weight matrix in this layer is copied (by row corresponding to word indices) from this layer's gradient.
 
     void RnnlmWordinputLayer::ComputeGradient(Phase phas) {   
         for(int t = 0; t < windowsize_; t++){
@@ -218,14 +216,16 @@ In the backward phase, this layer needs to first compute the gradient of its sou
 
     void RnnlmInnerproductLayer::ComputeGradient() {
         for (int t = 0; t < windowsize_; t++) {
-            gweight += dot(src[t].transpose(), grad[t]); 	//Compute the gradient for the weight matrix            
+            Add the dot product of src[t] and grad[t] to gweight;
         }
-        gsrc = dot(grad, weight.T());	//Compute the gradient for src layer
+        Copy the dot product of grad and weight to gsrc;
     }
    
 ### RnnlmSigmoidLayer
 
 This is a neuron layer for computation. During the computation in this layer, each component of the member data specific to one timestamp uses its previous timestamp's data component as part of the input. This is how the time-order information is utilized in this language model application.
+
+Besides, if you want to implement a recurrent neural network following our design, this layer is of vital importance for you to refer to. Also, you can always think of other design methods to make use of information from past timestamps.
 
 #### Configuration
 
@@ -237,24 +237,22 @@ In this layer, whether to use a bias term needs to be specified.
 
 #### Functionality
 
-In the forward phase, this ayer first receives data from its source layer (i.e., RnnlmInnerProductLayer) which is used as one part input for computation. Then, for each timestampe this layer executes a dot multiplication between its previous timestamp information and its own weight matrix. The results are the other part for computation. This layer sums these two parts together and executes an activation operation. The detailed descriptions for this process are illustrated as follows.
+In the forward phase, this layer first receives data from its source layer (i.e., RnnlmInnerProductLayer) which is used as one part input for computation. Then, for each timestampe this layer executes a dot multiplication between its previous timestamp information and its own weight matrix. The results are the other part for computation. This layer sums these two parts together and executes an activation operation. The detailed descriptions for this process are illustrated as follows.
 
-    void RnnlmSigmoidLayer::ComputeFeature(Phase phase, Metric* perf) {
+    void RnnlmSigmoidLayer::ComputeFeature() {
         for(int t = 0; t < window_size; t++){
-            if(t == 0) data[t] = F<op::sigmoid>(src[t]);
-            else data[t] = dot(data[t - 1], weight) + F<op::sigmoid>(src[t]);	//Sum 2 parts together
+            if(t == 0) Copy the sigmoid results of src[t] to data[t];
+            else Compute the dot product of data[t - 1] and weight, and add sigmoid results of src[t] to be data[t];
        }
     }
 
 In the backward phase, this RnnlmSigmoidLayer first updates this layer's member grad utilizing the information from current timestamp's next timestamp. Then respectively, this layer computes the gradient for its weight matrix and its source layer RnnlmInnerProductLayer by iterating different timestamps. The process can be seen below.
 
     void RnnlmSigmoidLayer::ComputeGradient(Phase phase){
-        //1-Update the gradient for the current layer, add a new term from next timestamp
-        Update grad[t];
-        //2-Compute the gradient for the weight matrix and then compute the gradient for src layer
+        Update grad[t];	// Update the gradient for the current layer, add a new term from next timestamp
         for (int t = 0; t < windowsize_; t++) {
-                Update gweight;
-                Compute gsrc[t];
+                Update gweight;	// Compute the gradient for the weight matrix
+                Compute gsrc[t];	// Compute the gradient for src layer
         }
     }
  
@@ -275,13 +273,13 @@ In this layer, it is needed to specify whether to use a bias term during trainin
 
 #### Functionality
 
-In the forward phase, by using the two sliced weight matrices (one is for class information, another is for the words in this class), this RnnlmComputationLayer calculates the dot multiplication between the source layer's input and the sliced matrices. The results can be denoted as "y1" and "y2". Then after a softmax function, for each input word, the probability distribution of classes and the words in this classes are computed. The activated results can be denoted as p1 and p2. Next, using the probability distribution, the PPL value is computed.
+In the forward phase, by using the two sliced weight matrices (one is for class information, another is for the words in this class), this RnnlmComputationLayer calculates the dot product between the source layer's input and the sliced matrices. The results can be denoted as "y1" and "y2". Then after a softmax function, for each input word, the probability distribution of classes and the words in this classes are computed. The activated results can be denoted as p1 and p2. Next, using the probability distribution, the PPL value is computed.
 
     void RnnlmComputationLayer::ComputeFeature() {
         Compute y1 and y2;
         p1 = Softmax(y1);
         p2 = Softmax(y2);
-        Compute perplexity value;
+        Compute perplexity value PPL;
     }
     
     
