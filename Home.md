@@ -3,9 +3,7 @@
 
 ## Overall Framework  
 
-The whole RNN language model implemented in SINGA can be seen in ![Figure 1](https://github.com/kaiping/RNNLM/blob/master/rnn1.png "Figure 1. Overall Framework for RNN Language Model").
-
-In this model, given a sequence of input words, the next word is predicted, and the training objective is to maximize the probability of predicting the next word correctly. The performance metric - perplexity per word is employed in this language model. It should be noted that minimizing the perplexity value is equivalent to maximizing the probability of correct prediction. Please refer to [this page] [1] to find more about perplexity.
+The whole RNN language model implemented in SINGA can be seen in ![Figure 1] (https://github.com/kaiping/RNNLM/blob/master/rnn1.png "Figure 1. Overall Framework for RNN Language Model"). In this model, given a sequence of input words, the next word is predicted, and the training objective is to maximize the probability of predicting the next word correctly. The performance metric - perplexity per word is employed in this language model. It should be noted that minimizing the perplexity value is equivalent to maximizing the probability of correct prediction. Please refer to [this page] [1] to find more about perplexity.
 
 In this RNN language model, 7 layers are implemented specific for this application, including 1 data layer which will fetch data records from the data shard below, 2 parser layers, 3 neuron layers and 1 loss layer ([more details for layers][2]). First, we illustrate the data shard and how to create it for this application. Then, we dicuss the configuration and functionality of layers.
 
