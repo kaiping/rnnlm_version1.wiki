@@ -407,7 +407,7 @@ Start training by the following commands
 [1]: https://en.wikipedia.org/wiki/Perplexity
 [2]: http://singa.incubator.apache.org/docs/layer.html
 [3]: http://singa.incubator.apache.org/docs/data.html
-[4]: www.rnnlm.org
+[4]: http://rnnlm.org
 [5]: https://github.com/kaiping/incubator-singa/blob/rnnlm/src/proto/job.proto
 [6]: https://github.com/kaiping/incubator-singa/blob/rnnlm/examples/rnnlm/job.conf
 [7]: https://github.com/kaiping/incubator-singa/blob/rnnlm/examples/rnnlm/Makefile
