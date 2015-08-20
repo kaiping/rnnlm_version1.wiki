@@ -1,22 +1,29 @@
 # Recurrent Neural Network (RNN) for Language Modeling
 ----
 
-## Overall Framework  
+## Overview  
 
-The whole RNN language model implemented in SINGA can be seen in Figure 1. ![Figure 1] (https://github.com/kaiping/RNNLM/blob/master/rnn1.png "Figure 1. Overall Framework for RNN Language Model") 
+Recurrent Neural Networks (RNN) are mostly used in multimedia applications especially in modeling sequential data, such as music, videos and text information. Here we use SINGA to train the RNN model for language modeling. Starting from this RNN model, we can further design and implement RNN models to learn word embeddings, generate sentences, rescoring n-best lists etc (see more possible applications [here][4]). 
 
+### Application
+
+The whole RNN language model implemented in SINGA can be seen in Figure 1. ![Figure 1] (https://github.com/kaiping/RNNLM/blob/master/rnn-refine.png "Figure 1. Overall Framework for RNN Language Model") 
 
 In this model, given a sequence of input words, the next word is predicted, and the training objective is to maximize the probability of predicting the next word correctly. The performance metric - perplexity per word is employed in this language model. It should be noted that minimizing the perplexity value is equivalent to maximizing the probability of correct prediction. Please refer to [this page] [1] to find more about perplexity.
 
-In this RNN language model, 7 layers are implemented specific for this application, including 1 data layer which fetches data records from the data shard below, 2 parser layers which parses the input records, 3 neuron layers which processes the input records and 1 loss layer which comnputes the performance metrics ([more details for layers][2]). First, we illustrate the data shard and how to create it for this application. Then, we dicuss the configuration and functionality of layers. Finally, we introduce how to configure a job and then run the training for your own model.
+In this model, the input word records are transormed into a sequence of word indices in RnnlmWordParserLayer, and RnnlmWordInputLayer outputs the feature vectors of input words according to their indices. Then RnnlmInnerProductLayer executes a transformation computation like ordinary [InnerProductLayer][2]. RnnlmSigmoidLayer computes the hidden features of each layer using RnnlmInnerProductLayer's output and the hidden features of the previous word. Then based on the hidden features, RnnlmSigmoidLayer further carrys out an activation operation on the resultant hidden features. Finally, RnnlmClassParserLayer passes the next word's index to RnnlmComputationLayer and calculates perplexity values. 
 
+### Running Instructions
+
+_(Question?: No need to write this... As all layers must be implemented by users. Specific to advanced users)_
 
 
 ## Data Shard
 
 Example files for RNNLM can be found in "SINGA_ROOT/examples/rnnlm", which we assume to be WORKSPACE.
 
-(a) Define your own record. Please refer to [Data Preparation][3] for details.
+### Define your own record. 
+Please refer to [Data Preparation][3] for details.
 
 Records for RNNLM example are defined in "user.proto" as an extension.
 
@@ -42,7 +49,7 @@ Records for RNNLM example are defined in "user.proto" as an extension.
         optional int32 class_index = 3;   // the index of the class corresponding to this word
     }
 
-(b) Download raw data
+### Download source data
 
 This example downloads rnnlm-0.4b from [www.rnnlm.org][4] by a command 
 
@@ -50,14 +57,55 @@ This example downloads rnnlm-0.4b from [www.rnnlm.org][4] by a command
 
 The raw data is stored in a folder "rnnlm-0.4b/train" and "rnnlm-0.4b/test".
 
-(c) Create data shard for training and testing
+### Create data shard for training and testing
 
-Data shards (e.g., "shard.dat") will be created in folders "rnnlm_class_shard", "rnnlm_vocab_shard", "rnnlm_word_shard_train" and "rnnlm_word_shard_test" by a command
+Data shards (e.g., "shard.dat") will be created in folders "rnnlm_class_shard", "rnnlm_vocab_shard", "rnnlm_word_shard_train", "rnnlm_word_shard_test" and "rnnlm_word_shard_valid" by a command
 
     make create
 
+The detailed implementation of how to create the desired shards can be seen as follows.
 
-## Layers' Configuration and Functionality
+As the number of words occurring in the text may be very large, we divide all the words into different classes according to the words' frequency values. In [Makefile][7] for creating the shards (see in [create_shard.cc][8]), we need to specify where to download the source data, number of classes we want to divide all occurring words into, and all the shards together with their names, directories we want to create.
+
+The process to create shard can be decomposed of two parts. In first part, we construct two maps, storing the corresponding information we need to create word shards for training, validation and testing phase. Then in the second part, by utilizing the two maps, we input the text files and then output the corresponding word shards.
+
+The two maps which need to be constructed in the first part can be seen below. 
+
+    using StrIntMap = std::map<std::string, int>;
+    StrIntMap *wordIdxMapPtr;	//	Mapping information between words and words' indices
+    StrIntMap *wordClassIdxMapPtr;	//	Mapping information between words and words' corresponding class indices
+    
+In training phase, we first read all the input words in training text file, divide all words into classes and then create the rnnlm_class_shard (storing all class information) and rnnlm_vocab_shard (storing all information for all words in training file). Then we construct the two desired maps.
+
+In non-training phase (i.e., validation phase and testing phase), we read in the text files and rnnlm_vocab_shard and then construct the two maps.
+
+After this first part, we use the obtained two maps to create the three shards "rnnlm_word_shard_train", "rnnlm_word_shard_test" and "rnnlm_word_shard_valid" as we need. The details can be seen as follows.
+
+    void create_shard(const char *input, int nclass) {
+      // 1st part, construct two maps
+      StrIntMap wordIdxMap;
+      StrIntMap wordClassIdxMap;
+      if (-1 == nclass) {
+          loadClusterForNonTrainMode(input, nclass, &wordIdxMap, &wordClassIdxMap); // non-training phase
+      } else {
+          doClusterForTrainMode(input, nclass, &wordIdxMap, &wordClassIdxMap); // training phase
+      }
+
+      // 2nd part, load input file and generate word shards
+      singa::SingleWordRecord *wordRecord = record.MutableExtension(singa::singleword);
+      while (in >> word) {
+        wordRecord->set_word(word);
+        wordRecord->set_word_index(wordIdxMap[word]);
+        wordRecord->set_class_index(wordClassIdxMap[word]);
+        snprintf(key, kMaxKeyLength, "%08d", wordIdxMap[word]);
+        wordShard.Insert(std::string(key), record);
+      }
+    }
+## Neuralnet's Configuration and Functionality
+
+
+
+In this RNN language model, 7 layers are implemented specific for this application, including 1 data layer which fetches data records from the data shard below, 2 parser layers which parses the input records, 3 neuron layers which processes the input records and 1 loss layer which comnputes the performance metrics ([more details for layers][2]). First, we illustrate the data shard and how to create it for this application. Then, we dicuss the configuration and functionality of layers. Finally, we introduce how to configure a job and then run the training for your own model.
 
 Similar to records, layers are also defined in "user.proto" as an extension.
 
@@ -290,6 +338,55 @@ In the backward phase, this layer executes the following three computation opera
         Compute gweight by aggregating results computed in different timestamps;
         Compute gsrc[t] for all timestamps; 
     }
+    
+    
+## Updater Configuration
+
+We employ kFixedStep type of the learning rate change method and the configuration is as follows. We use different learning rate values in different step ranges. [Here][10] is more information about choosing updaters.
+
+    updater{
+        #weight_decay:0.0000001
+        lr_change: kFixedStep
+        type: kSGD
+        fixedstep_conf:{
+          step:0
+          step:42810
+          step:49945
+          step:57080
+          step:64215
+          step_lr:0.1
+          step_lr:0.05
+          step_lr:0.025
+          step_lr:0.0125
+          step_lr:0.00625
+        }
+    }
+
+
+## TrainOneBatch() Function
+
+We use BP (BackPropagation) algorithm to train the RNN model here. The corresponding configuration can be seen below.
+
+    # In job.conf file
+    alg: kBackPropagation
+    
+Refer to [here][9] for more information on different TrainOneBatch() functions.
+
+## Cluster Configuration
+
+In this RNN language model, we configure the cluster topology as follows.
+
+    cluster {
+      nworker_groups: 1
+      nserver_groups: 1
+      nservers_per_group: 1
+      nworkers_per_group: 1
+      nservers_per_procs: 1
+      nworkers_per_procs: 1
+      workspace: "examples/rnnlm/" 
+    }
+    
+This is to train the model in one node. For other configuration choices, please refer to [here][11].
 
 
 ## Configure Job
@@ -313,3 +410,8 @@ Start training by the following commands
 [4]: www.rnnlm.org
 [5]: https://github.com/kaiping/incubator-singa/blob/rnnlm/src/proto/job.proto
 [6]: https://github.com/kaiping/incubator-singa/blob/rnnlm/examples/rnnlm/job.conf
+[7]: https://github.com/kaiping/incubator-singa/blob/rnnlm/examples/rnnlm/Makefile
+[8]: https://github.com/kaiping/incubator-singa/blob/rnnlm/examples/rnnlm/create_shard.cc
+[9]: http://wangwei-pc.d1.comp.nus.edu.sg:4000/docs/train-one-batch/
+[10]: http://wangwei-pc.d1.comp.nus.edu.sg:4000/docs/updater/
+[11]: http://wangwei-pc.d1.comp.nus.edu.sg:4000/docs/frameworks/
