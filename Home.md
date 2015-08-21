@@ -9,7 +9,7 @@ Recurrent Neural Networks (RNN) are mostly used in multimedia applications espec
 
 The whole RNN language model implemented in SINGA can be seen below.
 
-<img src="https://github.com/kaiping/RNNLM/blob/master/rnn-refine.png" align="center" width="400px"/>
+<img src="https://github.com/kaiping/RNNLM/blob/master/rnn-refine.png" align="center" width="300px"/>
 <span><strong>Figure 1. RNN Language Model Framework</strong></span>
 
 In this model, given a sequence of input words, the next word is predicted, and the training objective is to maximize the probability of predicting the next word correctly. The performance metric - perplexity per word is employed in this language model. It should be noted that minimizing the perplexity value is equivalent to maximizing the probability of correct prediction. Please refer to [this page] [1] to find more about perplexity.
