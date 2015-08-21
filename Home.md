@@ -3,7 +3,7 @@
 
 ## Overview  
 
-Recurrent Neural Networks (RNN) are mostly used in multimedia applications especially in modeling sequential data, such as music, videos and text information. Here we use SINGA to train the RNN model for language modeling. Starting from this RNN model, we can further design and implement RNN models to learn word embeddings, generate sentences, rescoring n-best lists etc (see more possible applications [here][4]). 
+Recurrent Neural Networks (RNN) are mostly used in multimedia applications especially in modeling sequential data, such as music, videos and text information. Here we use SINGA to train the RNN model for language modeling. Starting from this RNN model, we can further design and implement RNN models to learn word embeddings, generate sentences, rescoring n-best lists etc (see more possible applications [here](http://rnnlm.org)). 
 
 ### Application
 
@@ -12,21 +12,16 @@ The whole RNN language model implemented in SINGA can be seen below.
 <img src="https://github.com/kaiping/RNNLM/blob/master/rnn-refine.png" align="center" width="300px"/>
 <span><strong>Figure 1. RNN Language Model Framework</strong></span>
 
-In this model, given a sequence of input words, the next word is predicted, and the training objective is to maximize the probability of predicting the next word correctly. The performance metric - perplexity per word is employed in this language model. It should be noted that minimizing the perplexity value is equivalent to maximizing the probability of correct prediction. Please refer to [this page] [1] to find more about perplexity.
+In this model, given a sequence of input words, the next word is predicted, and the training objective is to maximize the probability of predicting the next word correctly. The performance metric - perplexity per word is employed in this language model. It should be noted that minimizing the perplexity value is equivalent to maximizing the probability of correct prediction. Please refer to [this page](https://en.wikipedia.org/wiki/Perplexity) to find more about perplexity.
 
-In this model, the input word records are transormed into a sequence of word indices in RnnlmWordParserLayer, and RnnlmWordInputLayer outputs the feature vectors of input words according to their indices. Then RnnlmInnerProductLayer executes a transformation computation like ordinary [InnerProductLayer][2]. RnnlmSigmoidLayer computes the hidden features of each layer using RnnlmInnerProductLayer's output and the hidden features of the previous word. Then based on the hidden features, RnnlmSigmoidLayer further carrys out an activation operation on the resultant hidden features. Finally, RnnlmClassParserLayer passes the next word's index to RnnlmComputationLayer and calculates perplexity values. 
-
-### Running Instructions
-
-_(Question?: No need to write this... As all layers must be implemented by users. Specific to advanced users)_
-
+In this model, the input word records are transformed into a sequence of word indices in RnnlmWordParserLayer, and RnnlmWordInputLayer outputs the feature vectors of input words according to their indices. Then RnnlmInnerProductLayer executes a transformation computation like ordinary [InnerProductLayer](http://singa.incubator.apache.org/docs/layer.html). RnnlmSigmoidLayer computes the hidden features of each layer using RnnlmInnerProductLayer's output and the hidden features of the previous word. Then based on the hidden features, RnnlmSigmoidLayer further carrys out an activation operation on the resultant hidden features. Finally, RnnlmClassParserLayer passes the next word's index to RnnlmComputationLayer and calculates perplexity values. 
 
 ## Data Shard
 
 Example files for RNNLM can be found in "SINGA_ROOT/examples/rnnlm", which we assume to be WORKSPACE.
 
 ### Define your own record. 
-Please refer to [Data Preparation][3] for details.
+Please refer to [Data Preparation](http://singa.incubator.apache.org/docs/data.html) for details.
 
 Records for RNNLM example are defined in "user.proto" as an extension.
 
@@ -54,7 +49,7 @@ Records for RNNLM example are defined in "user.proto" as an extension.
 
 ### Download source data
 
-This example downloads rnnlm-0.4b from [www.rnnlm.org][4] by a command 
+This example downloads rnnlm-0.4b from [here](http://rnnlm.org) by a command 
 
     make download
 
@@ -68,7 +63,7 @@ Data shards (e.g., "shard.dat") will be created in folders "rnnlm_class_shard", 
 
 The detailed implementation of how to create the desired shards can be seen as follows.
 
-As the number of words occurring in the text may be very large, we divide all the words into different classes according to the words' frequency values. In [Makefile][7] for creating the shards (see in [create_shard.cc][8]), we need to specify where to download the source data, number of classes we want to divide all occurring words into, and all the shards together with their names, directories we want to create.
+As the number of words occurring in the text may be very large, we divide all the words into different classes according to the words' frequency values. In [Makefile](https://github.com/kaiping/incubator-singa/blob/rnnlm/examples/rnnlm/Makefile) for creating the shards (see in [create_shard.cc](https://github.com/kaiping/incubator-singa/blob/rnnlm/examples/rnnlm/create_shard.cc)), we need to specify where to download the source data, number of classes we want to divide all occurring words into, and all the shards together with their names, directories we want to create.
 
 The process to create shard can be decomposed of two parts. In first part, we construct two maps, storing the corresponding information we need to create word shards for training, validation and testing phase. Then in the second part, by utilizing the two maps, we input the text files and then output the corresponding word shards.
 
@@ -108,7 +103,7 @@ After this first part, we use the obtained two maps to create the three shards "
 
 
 
-In this RNN language model, 7 layers are implemented specific for this application, including 1 data layer which fetches data records from the data shard below, 2 parser layers which parses the input records, 3 neuron layers which processes the input records and 1 loss layer which comnputes the performance metrics ([more details for layers][2]). First, we illustrate the data shard and how to create it for this application. Then, we dicuss the configuration and functionality of layers. Finally, we introduce how to configure a job and then run the training for your own model.
+In this RNN language model, 7 layers are implemented specific for this application, including 1 data layer which fetches data records from the data shard below, 2 parser layers which parses the input records, 3 neuron layers which processes the input records and 1 loss layer which comnputes the performance metrics ([more details for layers](http://singa.incubator.apache.org/docs/layer.html)). First, we illustrate the data shard and how to create it for this application. Then, we dicuss the configuration and functionality of layers. Finally, we introduce how to configure a job and then run the training for your own model.
 
 Similar to records, layers are also defined in "user.proto" as an extension.
 
@@ -136,7 +131,7 @@ Then, the detailed configuration and functioanlity information of the layers are
 
 In order to improve the computation speed of word prediction, all words in the vocabulary are divided into classes. During the prediction process, firstly the class of the next word is predicted. Then, the next word is predicted within the predicted class.
 
-RnnlmDataLayer is in charge of reading the information from both a class shard and a word shard. Then, a parameter "window_size" is configured in this layer. Some important configuration parameters in this layer (set in [job.proto][5]) are shown below.
+RnnlmDataLayer is in charge of reading the information from both a class shard and a word shard. Then, a parameter "window_size" is configured in this layer. Some important configuration parameters in this layer (set in [job.proto](https://github.com/kaiping/incubator-singa/blob/rnnlm/src/proto/job.proto)) are shown below.
 
     message RnnlmDataProto {
         required string class_path = 1;   // path to the class data file/folder, absolute or relative to the workspace
@@ -165,7 +160,7 @@ After setting up this layer, the forward computation phase begins.
 ### RnnlmWordParserLayer
 
 #### Configuration
-This layer is in charge of reading word records from RnnlmDataLayer and then passes the records to the neuron layers above. We will configure the "name", "type" and "srclayers" for this parser layer. More details of this layer's configuration can be seen in [job.conf][6].
+This layer is in charge of reading word records from RnnlmDataLayer and then passes the records to the neuron layers above. We will configure the "name", "type" and "srclayers" for this parser layer. More details of this layer's configuration can be seen in [job.conf](https://github.com/kaiping/incubator-singa/blob/rnnlm/examples/rnnlm/job.conf).
 
 #### Functionality
 In setup phase, this layer obtains the window size and vocabulary size from its source layer (i.e., RnnlmDataLayer) and then reshapes the data in this layer specific to its functionality.
@@ -216,7 +211,7 @@ Next, this layer parses the last "window_size" number of word records from Rnnlm
 Using the input word records, this layer obtains corresponding word vectors as its data. Then, it passes the data to RnnlmInnerProductLayer above for further processing.
 
 #### Configuration
-In this layer, the length of each word vector needs to be configured. Besides, whether to use bias term during the training process should also be configured (See more in [job.proto][5]).
+In this layer, the length of each word vector needs to be configured. Besides, whether to use bias term during the training process should also be configured (See more in [job.proto](https://github.com/kaiping/incubator-singa/blob/rnnlm/src/proto/job.proto)).
 
     message RnnlmWordinputProto {
         required int32 word_length = 1;  // vector length for each input word
@@ -345,7 +340,7 @@ In the backward phase, this layer executes the following three computation opera
     
 ## Updater Configuration
 
-We employ kFixedStep type of the learning rate change method and the configuration is as follows. We use different learning rate values in different step ranges. [Here][10] is more information about choosing updaters.
+We employ kFixedStep type of the learning rate change method and the configuration is as follows. We use different learning rate values in different step ranges. [Here](http://wangwei-pc.d1.comp.nus.edu.sg:4000/docs/updater/) is more information about choosing updaters.
 
     updater{
         #weight_decay:0.0000001
@@ -373,7 +368,7 @@ We use BP (BackPropagation) algorithm to train the RNN model here. The correspon
     # In job.conf file
     alg: kBackPropagation
     
-Refer to [here][9] for more information on different TrainOneBatch() functions.
+Refer to [here](http://wangwei-pc.d1.comp.nus.edu.sg:4000/docs/train-one-batch/) for more information on different TrainOneBatch() functions.
 
 ## Cluster Configuration
 
@@ -389,7 +384,7 @@ In this RNN language model, we configure the cluster topology as follows.
       workspace: "examples/rnnlm/" 
     }
     
-This is to train the model in one node. For other configuration choices, please refer to [here][11].
+This is to train the model in one node. For other configuration choices, please refer to [here](http://wangwei-pc.d1.comp.nus.edu.sg:4000/docs/frameworks/).
 
 
 ## Configure Job
@@ -406,15 +401,3 @@ Start training by the following commands
     cd SINGA_ROOT
     ./bin/singa-run.sh -workspace=examples/rnnlm
 
-
-[1]: https://en.wikipedia.org/wiki/Perplexity
-[2]: http://singa.incubator.apache.org/docs/layer.html
-[3]: http://singa.incubator.apache.org/docs/data.html
-[4]: http://rnnlm.org
-[5]: https://github.com/kaiping/incubator-singa/blob/rnnlm/src/proto/job.proto
-[6]: https://github.com/kaiping/incubator-singa/blob/rnnlm/examples/rnnlm/job.conf
-[7]: https://github.com/kaiping/incubator-singa/blob/rnnlm/examples/rnnlm/Makefile
-[8]: https://github.com/kaiping/incubator-singa/blob/rnnlm/examples/rnnlm/create_shard.cc
-[9]: http://wangwei-pc.d1.comp.nus.edu.sg:4000/docs/train-one-batch/
-[10]: http://wangwei-pc.d1.comp.nus.edu.sg:4000/docs/updater/
-[11]: http://wangwei-pc.d1.comp.nus.edu.sg:4000/docs/frameworks/
