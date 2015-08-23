@@ -1,36 +1,86 @@
-# Recurrent Neural Network (RNN) for Language Modeling
-----
+---
+layout: post
+title: Example --- Recurrent Neural Network
+category : docs
+tags : [rnn, example]
+---
+{% include JB/setup %}
 
-## Overview  
 
-Recurrent Neural Networks (RNN) are mostly used in multimedia applications especially in modeling sequential data, such as music, videos and text information. Here we use SINGA to train the RNN model for language modeling. Starting from this RNN model, we can further design and implement RNN models to learn word embeddings, generate sentences, rescoring n-best lists etc (see more possible applications [here](http://rnnlm.org)). 
+Recurrent Neural Networks (RNN) are widely used for modeling sequential data,
+such as music, videos and sentences.  In this example, we use SINGA to train a
+[RNN model](http://www.fit.vutbr.cz/research/groups/speech/publi/2010/mikolov_interspeech2010_IS100722.pdf)
+proposed by Tomas Mikolov for [language modeling](https://en.wikipedia.org/wiki/Language_model).
+The training objective (loss) is to
+minimize the [perplexity per word](https://en.wikipedia.org/wiki/Perplexity), which
+is equivalent to maximize the probability of predicting the next word given the current word in
+a sentence.
 
-### Application
+Different from the [CNN]({{ BASE_PATH }}/docs/cnn), [MLP]({{ BASE_PATH }}/docs/mlp)
+and [RBM]({{ BASE_PATH }}/docs/rbm) examples which use built-in
+[Layer]({{ BASE_PATH }}/docs/layer)s and [Record]({{ BASE_PATH }}/docs/data)s,
+none of the layers in this model is built-in. Hence users can get examples of
+implementing their own Layers and data Records in this page.
 
-The whole RNN language model implemented in SINGA can be seen below.
+## Running instructions
 
-<img src="https://github.com/kaiping/RNNLM/blob/master/rnn-refine.png" align="center" width="300px"/>
-<span><strong>Figure 1. RNN Language Model Framework</strong></span>
+In *SINGA_ROOT/examples/rnn/*, scripts are provided to run the training job.
+First, the data is prepared by
 
-In this model, given a sequence of input words, the next word is predicted, and the training objective is to maximize the probability of predicting the next word correctly. The performance metric - perplexity per word is employed in this language model. It should be noted that minimizing the perplexity value is equivalent to maximizing the probability of correct prediction. Please refer to [this page](https://en.wikipedia.org/wiki/Perplexity) to find more about perplexity.
+    $ cp Makefile.example Makefile
+    $ make download
+    $ make create
 
-In this model, the input word records are transformed into a sequence of word indices in RnnlmWordParserLayer, and RnnlmWordInputLayer outputs the feature vectors of input words according to their indices. Then RnnlmInnerProductLayer executes a transformation computation like ordinary [InnerProductLayer](http://singa.incubator.apache.org/docs/layer.html). RnnlmSigmoidLayer computes the hidden features of each layer using RnnlmInnerProductLayer's output and the hidden features of the previous word. Then based on the hidden features, RnnlmSigmoidLayer further carrys out an activation operation on the resultant hidden features. Finally, RnnlmClassParserLayer passes the next word's index to RnnlmComputationLayer and calculates perplexity values. 
+Second, the training is started by passing the job configuration as,
 
-## Data Shard
+    # in SINGA_ROOT
+    $ ./bin/singa-run.sh -conf SINGA_ROOT/examples/rnn/job.conf
 
-Example files for RNNLM can be found in "SINGA_ROOT/examples/rnnlm", which we assume to be WORKSPACE.
 
-### Define your own record. 
-Please refer to [Data Preparation](http://singa.incubator.apache.org/docs/data.html) for details.
 
-Records for RNNLM example are defined in "user.proto" as an extension.
+## Implementations
 
+<img src="{{ BASE_PATH }}/assets/image/rnn-refine.png" align="center" width="300px"/>
+<span><strong>Figure 1 - Net structure of the RNN model.</strong></span>
+
+The neural net structure is shown in Figure 1.
+Word records are loaded by `RnnlmDataLayer` from `WordShard`. `RnnlmWordparserLayer`
+parses word records to get word indexes (in the vocabulary). For every iteration,
+`window_size` words are processed. `RnnlmWordinputLayer` looks up a word
+embedding matrix to extract feature vectors for words in the window.
+These features are transformed by `RnnlmInnerproductLayer` layer and `RnnlmSigmoidLayer`.
+`RnnlmSigmoidLayer` is a recurrent layer that forwards features from previous words
+to next words.  Finally, `RnnlmComputationLayer` computes the perplexity loss with
+word class information from `RnnlmClassparserLayer`. The word class is a cluster ID.
+Words are clustered based on their frequency in the dataset, e.g., frequent words
+are clustered together and less frequent words are clustered together. Clustering
+is to improve the efficiency of the final prediction process.
+
+### Data preparation
+
+We use a small dataset in this example. To be specific, we use a training dataset with 10000 sentences, testing dataset with 1000 sentences and validation dataset with 999 sentences. All punctuation characters except for `'` are ignored.
+The subsequent steps follow the instructions in
+[Data Preparation]({{ BASE_PATH }}/docs/data) to convert the
+raw data into `Record`s and insert them into `DataShard`s.
+
+#### Download source data
+
+    # in SINGA_ROOT/examples/rnn/
+    wget https://f25ea9ccb7d3346ce6891573d543960492b92c30.googledrive.com/host/0ByxdPXuxLPS5RFM5dVNvWVhTd0U/rnnlm-0.4b.tgz
+    
+Note: This source data file can be found in [RNN Toolkit](http://rnnlm.org/) implemented by Tomas Mikolov.
+
+#### Define your own record.
+
+Since this dataset has a different format from the built-in `SingleLabelImageRecord`,
+we need to extend the base `Record` to add new fields,
+
+    # in SINGA_ROOT/examples/rnn/user.proto
     package singa;
 
-    import "common.proto";  // Record message for SINGA is defined
-    import "job.proto";     // Layer message for SINGA is defined
+    import "common.proto";  // import SINGA Record
 
-    extend Record {
+    extend Record {  // extend base Record to include users' records
         optional WordClassRecord wordclass = 101;
         optional SingleWordRecord singleword = 102;
     }
@@ -47,49 +97,60 @@ Records for RNNLM example are defined in "user.proto" as an extension.
         optional int32 class_index = 3;   // the index of the class corresponding to this word
     }
 
-### Download source data
 
-This example downloads rnnlm-0.4b from [here](http://rnnlm.org) by a command 
+#### Create data shard for training and testing
 
-    make download
+{% comment %}
+As the vocabulary size is very large, the original perplexity calculation method
+is time consuming. Because it has to calculate the probabilities of all possible
+words for
 
-The raw data is stored in a folder "rnnlm-0.4b/train" and "rnnlm-0.4b/test".
+    p(wt|w0, w1, ... wt-1).
 
-### Create data shard for training and testing
 
-Data shards (e.g., "shard.dat") will be created in folders "rnnlm_class_shard", "rnnlm_vocab_shard", "rnnlm_word_shard_train", "rnnlm_word_shard_test" and "rnnlm_word_shard_valid" by a command
+Tomas proposed to divide all
+words into different classes according to the word frequency, and compute the
+perplexity according to
 
-    make create
+    p(wt|w0, w1, ... wt-1) = p(c|w0,w1,..wt-1) p(wt|c)
 
-The detailed implementation of how to create the desired shards can be seen as follows.
+where `c` is the word class for `wt`, `w0, w1...wt-1` are the previous words before `wt`.
+The probabilities on the right side can be computed faster than the left side.
 
-As the number of words occurring in the text may be very large, we divide all the words into different classes according to the words' frequency values. In [Makefile](https://github.com/kaiping/incubator-singa/blob/rnnlm/examples/rnnlm/Makefile) for creating the shards (see in [create_shard.cc](https://github.com/kaiping/incubator-singa/blob/rnnlm/examples/rnnlm/create_shard.cc)), we need to specify where to download the source data, number of classes we want to divide all occurring words into, and all the shards together with their names, directories we want to create.
 
-The process to create shard can be decomposed of two parts. In first part, we construct two maps, storing the corresponding information we need to create word shards for training, validation and testing phase. Then in the second part, by utilizing the two maps, we input the text files and then output the corresponding word shards.
+[Makefile](https://github.com/kaiping/incubator-singa/blob/rnnlm/examples/rnnlm/Makefile)
+for creating the shards (see in
+  [create_shard.cc](https://github.com/kaiping/incubator-singa/blob/rnnlm/examples/rnnlm/create_shard.cc)),
+  we need to specify where to download the source data, number of classes we
+  want to divide all occurring words into, and all the shards together with
+  their names, directories we want to create.
+{% endcomment %}
 
-The two maps which need to be constructed in the first part can be seen below. 
-
-    using StrIntMap = std::map<std::string, int>;
-    StrIntMap *wordIdxMapPtr;	//	Mapping information between words and words' indices
-    StrIntMap *wordClassIdxMapPtr;	//	Mapping information between words and words' corresponding class indices
-    
-In training phase, we first read all the input words in training text file, divide all words into classes and then create the rnnlm_class_shard (storing all class information) and rnnlm_vocab_shard (storing all information for all words in training file). Then we construct the two desired maps.
-
-In non-training phase (i.e., validation phase and testing phase), we read in the text files and rnnlm_vocab_shard and then construct the two maps.
-
-After this first part, we use the obtained two maps to create the three shards "rnnlm_word_shard_train", "rnnlm_word_shard_test" and "rnnlm_word_shard_valid" as we need. The details can be seen as follows.
+*SINGA_ROOT/examples/rnn/create_shard.cc* defines the following function for creating data shards respectively for training, testing and validation,
 
     void create_shard(const char *input, int nclass) {
-      // 1st part, construct two maps
-      StrIntMap wordIdxMap;
-      StrIntMap wordClassIdxMap;
+
+`input` is the path to the train, test, and validation text files, `nclass` is user specified cluster size.
+This function starts with
+
+      using StrIntMap = std::map<std::string, int>;
+      StrIntMap *wordIdxMapPtr;	//	Mapping word string to a word index
+      StrIntMap *wordClassIdxMapPtr;	//	Mapping word string to a word class index
       if (-1 == nclass) {
-          loadClusterForNonTrainMode(input, nclass, &wordIdxMap, &wordClassIdxMap); // non-training phase
+          loadClusterForNonTrainMode(&wordIdxMap, &wordClassIdxMap); // non-training phase
       } else {
           doClusterForTrainMode(input, nclass, &wordIdxMap, &wordClassIdxMap); // training phase
       }
 
-      // 2nd part, load input file and generate word shards
+
+  * If `nclass` is not equal to `-1`, `path` points to the training data file.  `doClusterForTrainMode`
+  reads all the words in the file, divide these words into `nclass`clusters, create a vocabulary shard as well as a class shard, and meanwhile create two maps. The two maps respectively store the mapping information between word strings and word indices, the mapping information between word strings and class indices.
+  * Otherwise, `path` points to either test or validation data file. `loadClusterForNonTrainMode`
+  loads the information from the vocabulary shard and the class shard, to create the two maps.
+  * In both modes, with the mapping information in the two maps, input words in text files are transformed into `Records` in desired shards. 
+
+Words from training/text/validation files are converted into `Record`s by
+
       singa::SingleWordRecord *wordRecord = record.MutableExtension(singa::singleword);
       while (in >> word) {
         wordRecord->set_word(word);
@@ -99,15 +160,32 @@ After this first part, we use the obtained two maps to create the three shards "
         wordShard.Insert(std::string(key), record);
       }
     }
-## Neuralnet's Configuration and Functionality
+
+Compilation and running commands are provided in the *Makefile.example*.
+After executing
+
+    make create
+
+three data shards will be created using the `create_shard.cc`, namely,
+*rnnlm_word_shard_train*, *rnnlm_word_shard_test* and *rnnlm_word_shard_valid*, respectively used in training, testing and validation.
 
 
+### Layer implementation
 
-In this RNN language model, 7 layers are implemented specific for this application, including 1 data layer which fetches data records from the data shard below, 2 parser layers which parses the input records, 3 neuron layers which processes the input records and 1 loss layer which comnputes the performance metrics ([more details for layers](http://singa.incubator.apache.org/docs/layer.html)). First, we illustrate the data shard and how to create it for this application. Then, we dicuss the configuration and functionality of layers. Finally, we introduce how to configure a job and then run the training for your own model.
+7 layers (i.e., Layer subclasses) are implemented for this application,
+including 1 [data layer]({{ BASE_PATH }}/docs/layer#data-layers) which fetches data records from data
+shards, 2 [parser layers]({{ BASE_PATH }}/docs/layer#parser-layers) which parses the input records, 3 neuron layers
+which transforms the word features and 1 loss layer which computes the
+objective loss.
 
-Similar to records, layers are also defined in "user.proto" as an extension.
+First, we briefly illustrate the role in this language model application for each layer. Then, we
+discuss the layers' configuration and functionality. Finally, we introduce how
+to configure a job and then run the training for your own model.
 
-Firstly, we need to add the layer types for this application, then for the layers with special configuration requirements, a new configuration field is added in the configuration file. In this language model, we have 5 layers with special requirements as follows.
+Following the guide for implementing [new Layer subclasses]({{ BASE_PATH }}/docs/layer#implementing-a-new-layer-subclass),
+we extend the [LayerProto]({{ BASE_PATH }}/api/classsinga_1_1LayerProto.html)
+to include the configuration message of each user-defined layer as shown below
+(5 out of the 7 layers have specific configurations),
 
     package singa;
 
@@ -123,95 +201,132 @@ Firstly, we need to add the layer types for this application, then for the layer
         optional RnnlmDataProto rnnlmdata_conf = 207;
     }
 
-Then, the detailed configuration and functioanlity information of the layers are discussed below.
+
+In the subsequent sections, we describe the implementation of each layer, including
+its configuration message as well as its functionality .
 
 ### RnnlmDataLayer
 
-#### Configuration
-
-In order to improve the computation speed of word prediction, all words in the vocabulary are divided into classes. During the prediction process, firstly the class of the next word is predicted. Then, the next word is predicted within the predicted class.
-
-RnnlmDataLayer is in charge of reading the information from both a class shard and a word shard. Then, a parameter "window_size" is configured in this layer. Some important configuration parameters in this layer (set in [job.proto](https://github.com/kaiping/incubator-singa/blob/rnnlm/src/proto/job.proto)) are shown below.
-
-    message RnnlmDataProto {
-        required string class_path = 1;   // path to the class data file/folder, absolute or relative to the workspace
-        required string word_path = 2;    // path to the word data file/folder, absolute or relative to the workspace
-        required int32 window_size = 3;   // window size.
-    }
+It inherits [DataLayer]({{ BASE_PATH }}/api/classsinga_1_1DataLayer.html) for loading word and
+class `Record`s from `DataShard`s into memory.
 
 #### Functionality
 
-In setup phase, this layer first constructs the mapping information between classes and words by reading information from ClassShard. For the consistency of operations at each training iteration, it maintains a record vector (length of window_size + 1). It reads the 1st record from the WordShard and puts it in the last position of record vector.
-
     void RnnlmDataLayer::Setup() {
-    	Assign values to classinfo_;	// Store mapping information between classes and words
-        Resize length of records_ as window_size + 1
-        Read 1st word record to the last position   
+      records_.resize(windowsize_ + 1);
+      classsize_ = classshard_->Count();  // Obtain class_size
+      singa::WordClassRecord wcr;
+      for (int i = 0; i < classsize_; i++) {
+        classshard_->Next(&class_key, &sample_);
+        wcr = sample_.GetExtension(wordclass);
+      }
+       wordshard_->Next(&word_key, &records_[windowsize_]);
     }
 
-After setting up this layer, the forward computation phase begins.
 
     void RnnlmDataLayer::ComputeFeature() {
-	    records_[0] = records_[windowsize_];	//Copy the last record to 1st position in the record vector
-        Assign values to records_;	//Read window_size new word records from WordShard
+      records_[0] = records_[windowsize_];	//Copy the last record to 1st position
+      for (int i = 1; i < records_.size(); i++) {  //Read window_size new word records from WordShard
+        string key;
+        wordshard_->Next(&key, &records_[i]);
+      }
     }
 
+
+The `Setup` function load the mapping (from word string to class index) from
+*ClassShard*.
+
+Every time the `ComputeFeature` function is called, it loads `windowsize_` number of `SingleWordRecord`s
+from `WordShard` and these records are stored as a member `records_` in this layer.
+
+
+
+#### Configuration
+
+    message RnnlmDataProto {
+        required string class_path = 1;   // path to the class data folder, absolute or relative to the workspace
+        required string word_path = 2;    // path to the word data folder, absolute or relative to the workspace
+        required int32 window_size = 3;   // window size.
+    }
+    
+The `class_path` in configuration is the path to the class shard, storing all information of word classes. The `word_path` is the path to the word shard generated using the text file (train, test or validation). Besides, the `window_size` is set to the number of words to process each time.
 
 ### RnnlmWordParserLayer
 
-#### Configuration
-This layer is in charge of reading word records from RnnlmDataLayer and then passes the records to the neuron layers above. We will configure the "name", "type" and "srclayers" for this parser layer. More details of this layer's configuration can be seen in [job.conf](https://github.com/kaiping/incubator-singa/blob/rnnlm/examples/rnnlm/job.conf).
+This layer gets `window_size` word records from the `RnnlmDataLayer` and store `window_size` corresponding word indices as the `data_` field in this layer.
 
 #### Functionality
-In setup phase, this layer obtains the window size and vocabulary size from its source layer (i.e., RnnlmDataLayer) and then reshapes the data in this layer specific to its functionality.
 
     void RnnlmWordparserLayer::Setup(){
-        Obtain window size from src layer;
-        Obtain vocabulary size from src layer;
-        Reshape data_ as {window_size};
+      windowsize_ = static_cast<RnnlmDataLayer*>(srclayers_[0])->windowsize();
+      vocabsize_ = static_cast<RnnlmDataLayer*>(srclayers_[0])->vocabsize();
+      data_.Reshape(vector<int>{windowsize_});
     }
 
-After being set up, this parser layer fetches the "window_size" number of word records from RnnlmDataLayer and stores them as data. The details can be seen below.
-
-    void RnnlmWordparserLayer::ParseRecords(){
-        for(int i = 0; i < records.size() - 1; i++){	//The first window_size records
-            Copy the word index of records[i] to data_[i];
-        }
+    void RnnlmWordparserLayer::ParseRecords(Blob* blob){
+    //for each word record in the window, get its word index and insert the index into blob
+      for (int i = 0; i < records.size() - 1; i++) {
+      blob[i] = records[i].GetExtension(singleword).word_index();
+      }
     }
+
+The `Setup` function reads the `window_size` and `vocab_size` from its source layer and resize its `data_` field. Then each time `ParseRecords` is called, all the word records. indices are inserted into `blob` and then passed upward to `RnnlmWordInputLayer`.
+#### Configuration
+
+This layer does not have specific configuration fields.
+
 
 ### RnnlmClassParserLayer
 
-#### Configuration
-This layer fetches the class information (the mapping information between classes and words) from RnnlmDataLayer and maintains this information as data in this layer.
+It reads all class records from `RnnlmDataLayer` and stores the class information. Besides, it obtains the information specific to the next word of each word in the processing window and passes upward to `RnnlmComputationLayer`.
 
 #### Functionality
-In setup phase, this layer obtains the window size, vocabulary size and class size from its source layer (i.e., RnnlmDataLayer) and then reshapes the data in this layer according to the needs.
 
     void RnnlmClassparserLayer::Setup(){
-      Obtain window size from src layer;
-      Obtain vocaubulary size from src layer;
-      Obtain class size from src layer;
-      Reshape data_ as {windowsize_, 4};
+      windowsize_ = static_cast<RnnlmDataLayer*>(srclayers_[0])->windowsize();
+      vocabsize_ = static_cast<RnnlmDataLayer*>(srclayers_[0])->vocabsize();
+      classsize_ = static_cast<RnnlmDataLayer*>(srclayers_[0])->classsize();
+      data_.Reshape(vector<int>{windowsize_, 4});
     }
-
-Next, this layer parses the last "window_size" number of word records from RnnlmDataLayer and stores them as data. Then, it retrieves the corresponding class for each input word. It stores the starting word index of this class, ending word index of this class, word index and class index respectively.
 
     void RnnlmClassparserLayer::ParseRecords(){
-        for(int i = 1; i < records.size(); i++){
-            Copy starting word index in this class to data[i]'s 1st position;
-            Copy ending word index in this class to data[i]'s 2nd position;
-            Copy index of input word to data[i]'s 3rd position;
-            Copy class index of input word to data[i]'s 4th position;
-        }
+      for(int i = 1; i < records.size(); i++){
+        swr = records[i].GetExtension(singleword);
+        int class_idx = swr.class_index();
+        data_[i][0] = class_info[class_idx].start;
+        data_[i][1] = class_info[class_idx].end;
+        data_[i][2] = swr.word_index();
+        data_[i][3] = class_idx;
+      }
     }
+
+The `Setup` function obtains the `windowsize_`, `vocabsize_` and 'classsize_' from its source layer and then reshapes its `data_` field. In the `ParseRecords`, this layer first maps the next word of each word in the processing window into its corresponding class index, then extracts the starting word index, ending word index of this class and finally fills all this information in its `data_` field. 
+
+
+#### Configuration
+This layer fetches the class information (the mapping information between
+classes and words) from RnnlmDataLayer and maintains this information as data
+in this layer.
+
+
+
+Next, this layer parses the last "window_size" number of word records from
+RnnlmDataLayer and stores them as data. Then, it retrieves the corresponding
+class for each input word. It stores the starting word index of this class,
+ending word index of this class, word index and class index respectively.
 
 
 ### RnnlmWordInputLayer
 
-Using the input word records, this layer obtains corresponding word vectors as its data. Then, it passes the data to RnnlmInnerProductLayer above for further processing.
+Using the input word records, this layer obtains corresponding word vectors as
+its data. Then, it passes the data to RnnlmInnerProductLayer above for further
+processing.
 
 #### Configuration
-In this layer, the length of each word vector needs to be configured. Besides, whether to use bias term during the training process should also be configured (See more in [job.proto](https://github.com/kaiping/incubator-singa/blob/rnnlm/src/proto/job.proto)).
+In this layer, the length of each word vector needs to be configured. Besides,
+whether to use bias term during the training process should also be configured
+(See more in
+[job.proto](https://github.com/kaiping/incubator-singa/blob/rnnlm/src/proto/job.proto)).
 
     message RnnlmWordinputProto {
         required int32 word_length = 1;  // vector length for each input word
@@ -219,9 +334,13 @@ In this layer, the length of each word vector needs to be configured. Besides, w
     }
 
 #### Functionality
-In setup phase, this layer first reshapes its members such as "data", "grad", and "weight" matrix. Then, it obtains the vocabulary size from its source layer (i.e., RnnlmWordParserLayer).
+In setup phase, this layer first reshapes its members such as "data", "grad",
+and "weight" matrix. Then, it obtains the vocabulary size from its source layer
+(i.e., RnnlmWordParserLayer).
 
-In the forward phase, using the "window_size" number of input word indices, the "window_size" number of word vectors are selected from this layer's weight matrix, each word index corresponding to one row.
+In the forward phase, using the "window_size" number of input word indices, the
+"window_size" number of word vectors are selected from this layer's weight
+matrix, each word index corresponding to one row.
 
     void RnnlmWordinputLayer::ComputeFeature() {
         for(int t = 0; t < windowsize_; t++){
@@ -229,9 +348,12 @@ In the forward phase, using the "window_size" number of input word indices, the 
         }
     }
 
-In the backward phase, after computing this layer's gradient in its destination layer (i.e., RnnlmInnerProductLayer), here the gradient of the weight matrix in this layer is copied (by row corresponding to word indices) from this layer's gradient.
+In the backward phase, after computing this layer's gradient in its destination
+layer (i.e., RnnlmInnerProductLayer), here the gradient of the weight matrix in
+this layer is copied (by row corresponding to word indices) from this layer's
+gradient.
 
-    void RnnlmWordinputLayer::ComputeGradient() {   
+    void RnnlmWordinputLayer::ComputeGradient() {
         for(int t = 0; t < windowsize_; t++){
             gweight[src[t]] = grad[t];
         }
@@ -240,10 +362,12 @@ In the backward phase, after computing this layer's gradient in its destination 
 
 ### RnnlmInnerProductLayer
 
-This is a neuron layer which receives the data from RnnlmWordInputLayer and sends the computation results to RnnlmSigmoidLayer.
+This is a neuron layer which receives the data from RnnlmWordInputLayer and
+sends the computation results to RnnlmSigmoidLayer.
 
 #### Configuration
-In this layer, the number of neurons needs to be specified. Besides, whether to use a bias term should also be configured.
+In this layer, the number of neurons needs to be specified. Besides, whether to
+use a bias term should also be configured.
 
     message RnnlmInnerproductProto {
         required int32 num_output = 1;	//Number of outputs for the layer
@@ -252,13 +376,18 @@ In this layer, the number of neurons needs to be specified. Besides, whether to 
 
 #### Functionality
 
-In the forward phase, this layer is in charge of executing the dot multiplication between its weight matrix and the data in its source layer (i.e., RnnlmWordInputLayer).
+In the forward phase, this layer is in charge of executing the dot
+multiplication between its weight matrix and the data in its source layer
+(i.e., RnnlmWordInputLayer).
 
     void RnnlmInnerproductLayer::ComputeFeature() {
         data = dot(src, weight);	//Dot multiplication operation
     }
-    
-In the backward phase, this layer needs to first compute the gradient of its source layer (i.e., RnnlmWordInputLayer). Then, it needs to compute the gradient of its weight matrix by aggregating computation results for each timestamp. The details can be seen as follows.
+
+In the backward phase, this layer needs to first compute the gradient of its
+source layer (i.e., RnnlmWordInputLayer). Then, it needs to compute the
+gradient of its weight matrix by aggregating computation results for each
+timestamp. The details can be seen as follows.
 
     void RnnlmInnerproductLayer::ComputeGradient() {
         for (int t = 0; t < windowsize_; t++) {
@@ -266,16 +395,22 @@ In the backward phase, this layer needs to first compute the gradient of its sou
         }
         Copy the dot product of grad and weight to gsrc;
     }
-   
+
 ### RnnlmSigmoidLayer
 
-This is a neuron layer for computation. During the computation in this layer, each component of the member data specific to one timestamp uses its previous timestamp's data component as part of the input. This is how the time-order information is utilized in this language model application.
+This is a neuron layer for computation. During the computation in this layer,
+each component of the member data specific to one timestamp uses its previous
+timestamp's data component as part of the input. This is how the time-order
+information is utilized in this language model application.
 
-Besides, if you want to implement a recurrent neural network following our design, this layer is of vital importance for you to refer to. Also, you can always think of other design methods to make use of information from past timestamps.
+Besides, if you want to implement a recurrent neural network following our
+design, this layer is of vital importance for you to refer to. Also, you can
+always think of other design methods to make use of information from past
+timestamps.
 
 #### Configuration
 
-In this layer, whether to use a bias term needs to be specified.    
+In this layer, whether to use a bias term needs to be specified.
 
     message RnnlmSigmoidProto {
         optional bool bias_term = 1 [default = true];  // use bias vector or not
@@ -283,7 +418,13 @@ In this layer, whether to use a bias term needs to be specified.
 
 #### Functionality
 
-In the forward phase, this layer first receives data from its source layer (i.e., RnnlmInnerProductLayer) which is used as one part input for computation. Then, for each timestampe this layer executes a dot multiplication between its previous timestamp information and its own weight matrix. The results are the other part for computation. This layer sums these two parts together and executes an activation operation. The detailed descriptions for this process are illustrated as follows.
+In the forward phase, this layer first receives data from its source layer
+(i.e., RnnlmInnerProductLayer) which is used as one part input for computation.
+Then, for each timestampe this layer executes a dot multiplication between its
+previous timestamp information and its own weight matrix. The results are the
+other part for computation. This layer sums these two parts together and
+executes an activation operation. The detailed descriptions for this process
+are illustrated as follows.
 
     void RnnlmSigmoidLayer::ComputeFeature() {
         for(int t = 0; t < window_size; t++){
@@ -292,7 +433,11 @@ In the forward phase, this layer first receives data from its source layer (i.e.
        }
     }
 
-In the backward phase, this RnnlmSigmoidLayer first updates this layer's member grad utilizing the information from current timestamp's next timestamp. Then respectively, this layer computes the gradient for its weight matrix and its source layer RnnlmInnerProductLayer by iterating different timestamps. The process can be seen below.
+In the backward phase, this RnnlmSigmoidLayer first updates this layer's member
+grad utilizing the information from current timestamp's next timestamp. Then
+respectively, this layer computes the gradient for its weight matrix and its
+source layer RnnlmInnerProductLayer by iterating different timestamps. The
+process can be seen below.
 
     void RnnlmSigmoidLayer::ComputeGradient(){
         Update grad[t];	// Update the gradient for the current layer, add a new term from next timestamp
@@ -301,16 +446,21 @@ In the backward phase, this RnnlmSigmoidLayer first updates this layer's member 
                 Compute gsrc[t];	// Compute the gradient for src layer
         }
     }
- 
+
 
 
 ### RnnlmComputationLayer
 
-This layer is a loss layer in which the performance metrics, both the probability of predicting the next word correctly, and perplexity (PPL in short) are computed. To be specific, this layer is composed of the class information part and the word information part. Therefore, the computation can be essentially divided into two parts by slicing this layer's weight matrix.
+This layer is a loss layer in which the performance metrics, both the
+probability of predicting the next word correctly, and perplexity (PPL in
+short) are computed. To be specific, this layer is composed of the class
+information part and the word information part. Therefore, the computation can
+be essentially divided into two parts by slicing this layer's weight matrix.
 
 #### Configuration
 
-In this layer, it is needed to specify whether to use a bias term during training.
+In this layer, it is needed to specify whether to use a bias term during
+training.
 
     message RnnlmComputationProto {
         optional bool bias_term = 1 [default = true];  // use bias vector or not
@@ -319,7 +469,14 @@ In this layer, it is needed to specify whether to use a bias term during trainin
 
 #### Functionality
 
-In the forward phase, by using the two sliced weight matrices (one is for class information, another is for the words in this class), this RnnlmComputationLayer calculates the dot product between the source layer's input and the sliced matrices. The results can be denoted as "y1" and "y2". Then after a softmax function, for each input word, the probability distribution of classes and the words in this classes are computed. The activated results can be denoted as p1 and p2. Next, using the probability distribution, the PPL value is computed.
+In the forward phase, by using the two sliced weight matrices (one is for class
+information, another is for the words in this class), this
+RnnlmComputationLayer calculates the dot product between the source layer's
+input and the sliced matrices. The results can be denoted as "y1" and "y2".
+Then after a softmax function, for each input word, the probability
+distribution of classes and the words in this classes are computed. The
+activated results can be denoted as p1 and p2. Next, using the probability
+distribution, the PPL value is computed.
 
     void RnnlmComputationLayer::ComputeFeature() {
         Compute y1 and y2;
@@ -327,20 +484,27 @@ In the forward phase, by using the two sliced weight matrices (one is for class 
         p2 = Softmax(y2);
         Compute perplexity value PPL;
     }
-    
-    
-In the backward phase, this layer executes the following three computation operations. First, it computes the member gradient of the current layer by each timestamp. Second, this layer computes the gradient of its own weight matrix by aggregating calculated results from all timestamps. Third, it computes the gradient of its source layer, RnnlmSigmoidLayer, timestamp-wise.
-        
+
+
+In the backward phase, this layer executes the following three computation
+operations. First, it computes the member gradient of the current layer by each
+timestamp. Second, this layer computes the gradient of its own weight matrix by
+aggregating calculated results from all timestamps. Third, it computes the
+gradient of its source layer, RnnlmSigmoidLayer, timestamp-wise.
+
     void RnnlmComputationLayer::ComputeGradient(){
     	Compute grad[t] for all timestamps;
         Compute gweight by aggregating results computed in different timestamps;
-        Compute gsrc[t] for all timestamps; 
+        Compute gsrc[t] for all timestamps;
     }
-    
-    
+
+
 ## Updater Configuration
 
-We employ kFixedStep type of the learning rate change method and the configuration is as follows. We use different learning rate values in different step ranges. [Here](http://wangwei-pc.d1.comp.nus.edu.sg:4000/docs/updater/) is more information about choosing updaters.
+We employ kFixedStep type of the learning rate change method and the
+configuration is as follows. We use different learning rate values in different
+step ranges. [Here](http://wangwei-pc.d1.comp.nus.edu.sg:4000/docs/updater/) is
+more information about choosing updaters.
 
     updater{
         #weight_decay:0.0000001
@@ -363,12 +527,15 @@ We employ kFixedStep type of the learning rate change method and the configurati
 
 ## TrainOneBatch() Function
 
-We use BP (BackPropagation) algorithm to train the RNN model here. The corresponding configuration can be seen below.
+We use BP (BackPropagation) algorithm to train the RNN model here. The
+corresponding configuration can be seen below.
 
     # In job.conf file
     alg: kBackPropagation
-    
-Refer to [here](http://wangwei-pc.d1.comp.nus.edu.sg:4000/docs/train-one-batch/) for more information on different TrainOneBatch() functions.
+
+Refer to
+[here](http://wangwei-pc.d1.comp.nus.edu.sg:4000/docs/train-one-batch/) for
+more information on different TrainOneBatch() functions.
 
 ## Cluster Configuration
 
@@ -381,10 +548,11 @@ In this RNN language model, we configure the cluster topology as follows.
       nworkers_per_group: 1
       nservers_per_procs: 1
       nworkers_per_procs: 1
-      workspace: "examples/rnnlm/" 
+      workspace: "examples/rnnlm/"
     }
-    
-This is to train the model in one node. For other configuration choices, please refer to [here](http://wangwei-pc.d1.comp.nus.edu.sg:4000/docs/frameworks/).
+
+This is to train the model in one node. For other configuration choices, please
+refer to [here](http://wangwei-pc.d1.comp.nus.edu.sg:4000/docs/frameworks/).
 
 
 ## Configure Job
