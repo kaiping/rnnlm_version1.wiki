@@ -555,7 +555,6 @@ gradient `gsrc_` of its source layer, i.e., `RnnlmSigmoidLayer`, timestamp-wise.
       gweightPart1, gweightPart2 are class part, vocab part of gweight;
       weight = Tensor2(weight_->mutable_data());
       weightPart1, weightPart2 are class part, vocab part of weight;
-      
       for (int t = 0; t < windowsize_; t++) {
         start, end vocabulary index retrieved from label;
         gweightPart2Slice = [start, end] in gweight;
